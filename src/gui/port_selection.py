@@ -38,12 +38,7 @@ class PortSelection(ctk.CTkFrame):
     def get_comport_names(self):
         ports = [port.device for port in serial.tools.list_ports.comports()]
 
-        # TEMPORARY test data: remove this block after validating the port layout.
-        ports.extend(
-            f"COM{number}"
-            for number in range(30, 40)
-            if f"COM{number}" not in ports
-        )
+
 
         def sort_key(port):
             name = port.upper()

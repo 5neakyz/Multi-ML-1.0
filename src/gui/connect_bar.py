@@ -33,7 +33,7 @@ class ConnectBar(ctk.CTkFrame):
         self.connect_btn = ctk.CTkButton(self,height=26,textvariable=self.connect_btn_text_str,command=lambda: threading.Thread(daemon=True,target=self.connect_disconnect_btn).start())
         self.connect_btn.pack(fill="x",side="right",padx=10,pady=1)
         self.connect_selection_frame = ctk.CTkFrame(self)
-        self.selected_devices_label =ctk.CTkLabel(self,text="Selected:").pack(side="left",padx=10,pady=1)
+        self.selected_devices_label =ctk.CTkLabel(self,text="Com PortsSelected:").pack(side="left",padx=10,pady=1)
         self.selected_devices_placeholder = ctk.CTkLabel(self.connect_selection_frame,textvariable=self.selected_comports_str).pack(side="left",padx=10,pady=1)
         self.connect_selection_frame.pack(fill="x",side="left",padx=3,pady=3)
 
