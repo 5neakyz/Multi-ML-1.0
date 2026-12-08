@@ -1,0 +1,155 @@
+{
+  "CTk": {
+    "fg_color": ["#F4F5EE", "#0B0B0D"]
+  },
+  "CTkToplevel": {
+    "fg_color": ["#F4F5EE", "#0B0B0D"]
+  },
+  "CTkFrame": {
+    "corner_radius": 6,
+    "border_width": 0,
+    "fg_color": ["#E8E9DF", "#131316"],
+    "top_fg_color": ["#DFE1D2", "#1F1F22"],
+    "border_color": ["#B7C58A", "#30311F"]
+  },
+  "CTkButton": {
+    "corner_radius": 6,
+    "border_width": 1,
+    "fg_color": ["#A4CB16", "#A4CB16"],
+    "hover_color": ["#8FAF12", "#8FAF12"],
+    "border_color": ["#748F0F", "#A4CB16"],
+    "text_color": ["#11130C", "#11130C"],
+    "text_color_disabled": ["#626B47", "#646778"]
+  },
+  "CTkLabel": {
+    "corner_radius": 0,
+    "fg_color": "transparent",
+    "text_color": ["#25291A", "#A4CB16"]
+  },
+  "CTkEntry": {
+    "corner_radius": 6,
+    "border_width": 2,
+    "fg_color": ["#FCFCF7", "#1E1F24"],
+    "border_color": ["#AAB781", "#646778"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "placeholder_text_color": ["#7B806C", "#858795"]
+  },
+  "CTkCheckBox": {
+    "corner_radius": 6,
+    "border_width": 2,
+    "fg_color": ["#A4CB16", "#A4CB16"],
+    "border_color": ["#748F0F", "#646778"],
+    "hover_color": ["#8FAF12", "#8FAF12"],
+    "checkmark_color": ["#11130C", "#0B0B0D"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "text_color_disabled": ["#7B806C", "#646778"]
+  },
+  "CTkSwitch": {
+    "corner_radius": 1000,
+    "border_width": 3,
+    "button_length": 0,
+    "fg_color": ["#C9CEB8", "#313135"],
+    "progress_color": ["#A4CB16", "#A4CB16"],
+    "button_color": ["#626B47", "#A4CB16"],
+    "button_hover_color": ["#454A35", "#C0E33A"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "text_color_disabled": ["#7B806C", "#646778"]
+  },
+  "CTkRadioButton": {
+    "corner_radius": 1000,
+    "border_width_checked": 6,
+    "border_width_unchecked": 3,
+    "fg_color": ["#A4CB16", "#A4CB16"],
+    "border_color": ["#748F0F", "#646778"],
+    "hover_color": ["#8FAF12", "#8FAF12"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "text_color_disabled": ["#7B806C", "#646778"]
+  },
+  "CTkProgressBar": {
+    "corner_radius": 1000,
+    "border_width": 0,
+    "fg_color": ["#D4D8C6", "#1E1F24"],
+    "progress_color": ["#A4CB16", "#A4CB16"],
+    "border_color": ["#AAB781", "#30311F"]
+  },
+  "CTkSlider": {
+    "corner_radius": 1000,
+    "button_corner_radius": 1000,
+    "border_width": 6,
+    "button_length": 0,
+    "fg_color": ["#D4D8C6", "#1E1F24"],
+    "progress_color": ["#A4CB16", "#646778"],
+    "button_color": ["#A4CB16", "#A4CB16"],
+    "button_hover_color": ["#8FAF12", "#C0E33A"]
+  },
+  "CTkOptionMenu": {
+    "corner_radius": 6,
+    "fg_color": ["#A4CB16", "#1F1F22"],
+    "button_color": ["#8FAF12", "#313135"],
+    "button_hover_color": ["#748F0F", "#46464B"],
+    "text_color": ["#11130C", "#A4CB16"],
+    "text_color_disabled": ["#626B47", "#646778"]
+  },
+  "CTkComboBox": {
+    "corner_radius": 6,
+    "border_width": 2,
+    "fg_color": ["#FCFCF7", "#1E1F24"],
+    "border_color": ["#AAB781", "#646778"],
+    "button_color": ["#A4CB16", "#313135"],
+    "button_hover_color": ["#8FAF12", "#46464B"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "text_color_disabled": ["#7B806C", "#646778"]
+  },
+  "CTkScrollbar": {
+    "corner_radius": 1000,
+    "border_spacing": 4,
+    "fg_color": "transparent",
+    "button_color": ["#AAB781", "#313135"],
+    "button_hover_color": ["#8FAF12", "#646778"]
+  },
+  "CTkSegmentedButton": {
+    "corner_radius": 6,
+    "border_width": 2,
+    "fg_color": ["#D4D8C6", "#1E1F24"],
+    "selected_color": ["#A4CB16", "#1F1F22"],
+    "selected_hover_color": ["#8FAF12", "#313135"],
+    "unselected_color": ["#D4D8C6", "#1E1F24"],
+    "unselected_hover_color": ["#C9CEB8", "#313135"],
+    "text_color": ["#11130C", "#A4CB16"],
+    "text_color_disabled": ["#626B47", "#646778"]
+  },
+  "CTkTextbox": {
+    "corner_radius": 6,
+    "border_width": 0,
+    "fg_color": ["#FCFCF7", "#131316"],
+    "border_color": ["#AAB781", "#30311F"],
+    "text_color": ["#25291A", "#A4CB16"],
+    "scrollbar_button_color": ["#AAB781", "#313135"],
+    "scrollbar_button_hover_color": ["#8FAF12", "#646778"]
+  },
+  "CTkScrollableFrame": {
+    "label_fg_color": ["#DFE1D2", "#1F1F22"]
+  },
+  "DropdownMenu": {
+    "fg_color": ["#F4F5EE", "#131316"],
+    "hover_color": ["#E8E9DF", "#313135"],
+    "text_color": ["#25291A", "#A4CB16"]
+  },
+  "CTkFont": {
+    "macOS": {
+      "family": "SF Display",
+      "size": 13,
+      "weight": "normal"
+    },
+    "Windows": {
+      "family": "Roboto",
+      "size": 13,
+      "weight": "normal"
+    },
+    "Linux": {
+      "family": "Roboto",
+      "size": 13,
+      "weight": "normal"
+    }
+  }
+}

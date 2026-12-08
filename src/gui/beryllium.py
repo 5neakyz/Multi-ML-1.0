@@ -47,7 +47,9 @@ class Beryllium(ctk.CTk):
         icon_path = self.resource_path("../assests/mlunitblack.ico")
         self.iconbitmap(icon_path)
         ctk.set_appearance_mode("Dark")  # Modes: "System" (standard), "Dark", "Light"
-        ctk.set_default_color_theme(self.resource_path("../themes/lavender.json"))
+        #ctk.set_default_color_theme(self.resource_path("../themes/lavender.json"))
+        ctk.set_default_color_theme(self.resource_path("../themes/beryllium.json"))
+        ctk.set_default_color_theme(self.resource_path("../themes/marathon.json"))
         #self.configure(fg_color="gray17")
         self.protocol("WM_DELETE_WINDOW",self.close_window)
         ctk.set_widget_scaling(1)
