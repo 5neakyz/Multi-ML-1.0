@@ -42,11 +42,16 @@ class ConnectBar(ctk.CTkFrame):
         self.run_btn.configure(state='disabled')
         self.parent.clear_footer_results()
         self.parent.start_footer_info_loop()
+        self.parent.append_stager_log(
+            f"Starting staging for {len(self.parent.devices)} device(s)"
+        )
         stager = Stager(self.parent.devices,
                         progress_bar_object=self.parent.progress_bar_object,
                         tasks=self.parent.get_option_selection_tasks(),
-                        paths=self.parent.get_option_selection_path())
+                        paths=self.parent.get_option_selection_path(),
+                        order=self.parent.option_selection.get_ordered_tasks())
         results = stager.start()
+        self.parent.send_commands(["esc", "f"])
         self.parent.interrupt_footer_info_loop()
         self.parent.give_footer_results(results)
         #self.display_results(self.connect_selection_frame,results,align="right")

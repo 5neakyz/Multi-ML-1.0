@@ -11,20 +11,22 @@ class PortSelection(ctk.CTkFrame):
         self.port_vars = {}
 
         self.title_label = ctk.CTkLabel(self, text="Available Ports")
-        self.title_label.pack(side="left", padx=5, pady=5)
+        self.title_label.pack(side="top", anchor="w", padx=5, pady=(5, 0))
 
         self.port_list_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.port_list_frame.pack(side="left", fill="x", expand=True, padx=5, pady=3)
+        self.port_list_frame.pack(side="top", fill="x", padx=5, pady=3)
 
+        self.port_controls_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.port_controls_frame.pack(side="top", fill="x", padx=3, pady=(0, 3))
         self.refresh_button = ctk.CTkButton(
-            self,
+            self.port_controls_frame,
             text="Refresh",
             width=80,
             command=self.refresh_ports,
         )
         self.refresh_button.pack(side="right", padx=3, pady=3)
         self.disconnect_all_button = ctk.CTkButton(
-            self,
+            self.port_controls_frame,
             text="Disconnect All",
             width=110,
             command=self.clear_selected_ports,

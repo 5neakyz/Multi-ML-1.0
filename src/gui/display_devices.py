@@ -17,7 +17,6 @@ class FixedDeviceDisplay(ctk.CTkFrame):
         '''
         super().__init__(parent, **kwargs)
         self.parent = controller if controller is not None else parent
-        self.pack(fill="both")
         self.configure(border_width=1)
         self.grid_columnconfigure((0,1),minsize=200,weight=1)
         self.grid_rowconfigure(0,minsize=200,weight=1)
@@ -27,6 +26,17 @@ class FixedDeviceDisplay(ctk.CTkFrame):
         self.clear_child_in_frame(self)
         if self.parent.display_handler:
             self.parent.display_handler.interrupt()
+        if not self.parent.devices:
+            self.parent.display_handler = None
+            ctk.CTkLabel(self, text="Connect to devices to view their output").grid(
+                row=0,
+                column=0,
+                columnspan=2,
+                padx=10,
+                pady=10,
+                sticky="nsew",
+            )
+            return
         text_boxes = []
 
         for device in self.parent.devices:
@@ -61,11 +71,49 @@ class FixedDeviceDisplay(ctk.CTkFrame):
                 widgets.destroy()    
 
 
+class TabbedDeviceDisplay(ctk.CTkFrame):
+    def __init__(self, parent, controller=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.parent = controller if controller is not None else parent
+        self.configure(border_width=1)
+
+    def populate_display_frame(self):
+        if self.parent.display_handler:
+            self.parent.display_handler.interrupt()
+        for widget in self.winfo_children():
+            widget.destroy()
+
+        if not self.parent.devices:
+            self.parent.display_handler = None
+            ctk.CTkLabel(self, text="Connect to devices to view their output").pack(
+                expand=True,
+                padx=10,
+                pady=10,
+            )
+            return
+
+        notebook = ctk.CTkTabview(
+            self,
+            anchor="w",
+            border_width=0,
+        )
+        notebook.pack(fill="both", expand=True)
+        text_boxes = []
+
+        for device in self.parent.devices:
+            device_tab = notebook.add(device.serial_port_name)
+            text_box = ctk.CTkTextbox(device_tab, border_width=1)
+            text_box.pack(fill="both", expand=True, padx=2, pady=2)
+            text_boxes.append(text_box)
+
+        self.parent.display_handler = DisplayHandler(text_boxes, self.parent.devices)
+        self.parent.display_handler.start_handler()
+
+
 class ScrollableDeviceDisplay(ctk.CTkScrollableFrame):
     def __init__(self, parent, controller=None, **kwargs):
         super().__init__(parent, **kwargs)
         self.parent = controller if controller is not None else parent
-        self.pack(fill="both")
         self.configure(border_width=1)
         # bug in custom tkinter that scroll bar is 200 by defualt
         self._scrollbar.configure(height=1)

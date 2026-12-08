@@ -1,4 +1,5 @@
 import concurrent.futures
+import os
 import time
 import logging
 
@@ -27,15 +28,25 @@ class Stager():
         starts the staging process for all devices and returns a list of results with device name and success status
 
     '''
-    def __init__(self,devices:list,progress_bar_object:object=None,tasks:dict=None,paths:dict=None):
+    def __init__(
+        self,
+        devices:list,
+        progress_bar_object:object=None,
+        tasks:dict=None,
+        paths:dict=None,
+        order:list=None,
+    ):
         self.devices = devices
 
         self.tasks = tasks
         self.paths = paths
 
         self.progress_bar_object = progress_bar_object
+        self.order = order
     
     def _stage(self,device:object) -> dict:
+        if self.order is not None:
+            return self._stage_ordered(device)
         
         if not self._is_tasks():
             return {"device": device.serial_port_name,
@@ -95,6 +106,66 @@ class Stager():
         return {"device": device.serial_port_name,
                 "result": True,
                 "message": "Success"}
+
+    def _stage_ordered(self,device:object) -> dict:
+        if not self.order:
+            return {
+                "device": device.serial_port_name,
+                "result": False,
+                "message": "no tasks selected",
+            }
+
+        if not self.progress_bar_object:
+            return {
+                "device": device.serial_port_name,
+                "result": False,
+                "message": "no progress bar selected",
+            }
+
+        for step in self.order:
+            path = step.get("path")
+            label = step.get("label", step.get("key", "file"))
+            if not path:
+                return {
+                    "device": device.serial_port_name,
+                    "result": False,
+                    "message": f"no file selected for {label}",
+                }
+            if not os.path.isfile(path):
+                return {
+                    "device": device.serial_port_name,
+                    "result": False,
+                    "message": f"file not found for {label}",
+                }
+
+        device.progress_bar_object = self.progress_bar_object
+        config_erased = False
+        for step in self.order:
+            key = step.get("key")
+            label = step.get("label", key or "file")
+            if key in ("push_firm", "push_pers") and not config_erased:
+                logger.info("STAGER: Erasing Config")
+                if not device.erase_config():
+                    return {
+                        "device": device.serial_port_name,
+                        "result": False,
+                        "message": "failed to erase config",
+                    }
+                config_erased = True
+
+            logger.info(f"STAGER: Pushing {label}")
+            if not device.push(step["path"]):
+                return {
+                    "device": device.serial_port_name,
+                    "result": False,
+                    "message": f"failed to push {label}",
+                }
+
+        return {
+            "device": device.serial_port_name,
+            "result": True,
+            "message": "Success",
+        }
 
     def start(self):
         results = []
