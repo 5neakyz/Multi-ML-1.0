@@ -11,6 +11,9 @@ import webbrowser
 import threading
 import logging
 import concurrent.futures
+import csv
+import re
+from datetime import datetime
 
 #my classes
 from device import Device
@@ -23,7 +26,12 @@ from gui.footer import Footer
 from gui.option_selection import OptionSelection
 from gui.connect_bar import ConnectBar
 from gui.port_selection import PortSelection
-from gui.display_devices import FixedDeviceDisplay, TabbedDeviceDisplay
+from gui.display_devices import (
+    FixedDeviceDisplay,
+    TabbedDeviceDisplay,
+    get_personality_server_ips,
+)
+from log_handler import get_application_directory
 #247F4C
 
 logger = logging.getLogger(__name__)
@@ -54,6 +62,19 @@ class Beryllium(ctk.CTk):
         self.selected_comports = [] # user selection
         self.selected_comports_str = ctk.StringVar(value=self.selected_comports) # string list
         self.devices = []
+        self.tracker_csv_path = os.path.join(
+            get_application_directory(),
+            "tracker_log.csv",
+        )
+        self.tracker_csv_lock = threading.Lock()
+        self.tracker_pushed_files = set()
+        self.tracker_capture_enabled = False
+        self._ensure_tracker_csv()
+        self.stager_log_path = os.path.join(
+            get_application_directory(),
+            "multi-stager-logger.log",
+        )
+        self.stager_log_running = True
 
         self.display_handler = None
 
@@ -275,12 +296,23 @@ class Beryllium(ctk.CTk):
     def _setup_log_tabs(self):
         self.stager_log_text = ctk.CTkTextbox(self.stager_logs_tab)
         self.stager_log_text.pack(fill="both", expand=True, padx=5, pady=5)
-        ctk.CTkButton(
+        stager_log_buttons = ctk.CTkFrame(
             self.stager_logs_tab,
-            text="Clear Stager Log",
-            command=lambda: self.stager_log_text.delete("1.0", tk.END),
+            fg_color="transparent",
+        )
+        stager_log_buttons.pack(padx=5, pady=(0, 5), anchor="e")
+        ctk.CTkButton(
+            stager_log_buttons,
+            text="Open Stager Log",
+            command=self.open_stager_log,
             width=140,
-        ).pack(padx=5, pady=(0, 5), anchor="e")
+        ).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(
+            stager_log_buttons,
+            text="Clear Stager Log",
+            command=self.clear_stager_log,
+            width=140,
+        ).pack(side="left")
 
         self.tracker_log_text = ctk.CTkTextbox(self.tracker_logs_tab)
         self.tracker_log_text.pack(fill="both", expand=True, padx=5, pady=5)
@@ -299,8 +331,14 @@ class Beryllium(ctk.CTk):
             command=self.clear_tracker_logs,
             width=140,
         ).pack(padx=5, pady=(0, 5), anchor="e")
+        self._refresh_tracker_csv_view(force=True)
         self.tracker_log_running = True
         threading.Thread(daemon=True, target=self._update_tracker_log_loop).start()
+        self._refresh_stager_log_view(force=True)
+        threading.Thread(
+            daemon=True,
+            target=self._update_stager_log_loop,
+        ).start()
 
 
 # menu bar commands
@@ -331,13 +369,22 @@ class Beryllium(ctk.CTk):
         self.display_devices.populate_display_frame()
 
 # footer commands
-    def give_footer_results(self,results):
+    def give_footer_results(self,results, previous_buffers=None):
         self.footer_bar.display_results(results)
         for result in results:
             status = "PASS" if result.get("result") else "FAIL"
             self.append_stager_log(
                 f"{result.get('device')} - {status} - {result.get('message')}"
             )
+            if result.get("result"):
+                tasks = self.option_selection.get_tasks()
+                if tasks.get("push_firm"):
+                    self.tracker_pushed_files.add("firm")
+                if tasks.get("push_pers"):
+                    self.tracker_pushed_files.add("pers")
+        self._record_tracker_states_after_run(previous_buffers)
+        self.tracker_capture_enabled = True
+        self._refresh_tracker_csv_view(force=True)
 
     def clear_footer_results(self):
         self.footer_bar.clear_results()
@@ -372,19 +419,7 @@ class Beryllium(ctk.CTk):
         self.progress_bar_object.reset_all()
 
     def append_stager_log(self,message):
-        if not hasattr(self, "stager_log_text"):
-            return
-        timestamp = time.strftime("%H:%M:%S")
-        self.after(
-            0,
-            lambda: (
-                self.stager_log_text.insert(
-                    tk.END,
-                    f"[{timestamp}] {message}\n",
-                ),
-                self.stager_log_text.see(tk.END),
-            ),
-        )
+        logger.info(message)
 
     def append_keyboard_log(self,key_name,sent):
         if not hasattr(self, "keyboard_log_text"):
@@ -409,42 +444,300 @@ class Beryllium(ctk.CTk):
             ),
         )
 
+    def open_stager_log(self):
+        if os.path.isfile(self.stager_log_path):
+            os.startfile(self.stager_log_path)
+
+    def clear_stager_log(self):
+        for handler in logging.getLogger().handlers:
+            if getattr(handler, "baseFilename", None) == os.path.abspath(
+                self.stager_log_path
+            ):
+                stream = getattr(handler, "stream", None)
+                if stream:
+                    stream.flush()
+                    stream.seek(0)
+                    stream.truncate(0)
+        self.stager_log_text.delete("1.0", tk.END)
+
+    def _refresh_stager_log_view(self, force=False):
+        if not hasattr(self, "stager_log_text"):
+            return
+        try:
+            with open(
+                self.stager_log_path,
+                "r",
+                encoding="utf-8",
+                errors="replace",
+            ) as log_file:
+                text = log_file.read()
+        except (FileNotFoundError, OSError):
+            text = ""
+
+        if not force and getattr(
+            self,
+            "_stager_log_view_text",
+            None,
+        ) == text:
+            return
+        self._stager_log_view_text = text
+        self.stager_log_text.delete("1.0", tk.END)
+        self.stager_log_text.insert("1.0", text)
+        self.stager_log_text.see(tk.END)
+
+    def _update_stager_log_loop(self):
+        while getattr(self, "stager_log_running", False):
+            self.after(0, self._refresh_stager_log_view)
+            time.sleep(0.25)
+
+    def _ensure_tracker_csv(self):
+        with self.tracker_csv_lock:
+            if (
+                os.path.isfile(self.tracker_csv_path)
+                and os.path.getsize(self.tracker_csv_path) > 0
+            ):
+                return
+            with open(
+                self.tracker_csv_path,
+                "w",
+                newline="",
+                encoding="utf-8",
+            ) as csv_file:
+                csv.writer(csv_file).writerow(
+                    [
+                        "Date Time",
+                        "IMEI",
+                        "ICCID",
+                        "Firmware",
+                        "Personality",
+                        "Server IP",
+                        "Server Connection",
+                        "GPRS",
+                        "GPS",
+                    ]
+                )
+
+    def _selected_file_name(self, file_type):
+        if file_type not in self.tracker_pushed_files:
+            return "N/A"
+        path = self.option_selection.get_path(file_type)
+        if not path:
+            return "N/A"
+        return os.path.basename(path)
+
+    def _personality_server_ips(self):
+        path = self.option_selection.get_path("pers")
+        if not path or not os.path.isfile(path):
+            return []
+        return get_personality_server_ips(path)
+
+    def _parse_tracker_state(self, text):
+        imei_match = re.search(r"\bIMEI\s*[:：]?\s*(\d{15,17})", text, re.I)
+        iccid_match = re.search(r"\bICCID\s*[:：]?\s*(\d{18,20})", text, re.I)
+        server_match = re.search(
+            r"\bSRVR\s*[:：]?\s*((?:\d{1,3}\.){3}\d{1,3})"
+            r"(?:\s+(Connected|Not\s+Connected|Trying|Disabled))?",
+            text,
+            re.I,
+        )
+        gprs_match = re.search(
+            r"\bGPRS\s*[:：]?\s*(Connected|Trying|Disabled|Not\s+Connected)",
+            text,
+            re.I,
+        )
+        gps_match = re.search(
+            r"\bGPS(?:\s+Fix)?\s*[:：]?\s*(TRUE|FALSE)",
+            text,
+            re.I,
+        )
+        return {
+            "imei": imei_match.group(1) if imei_match else "N/A",
+            "iccid": iccid_match.group(1) if iccid_match else "N/A",
+            "server_ip": server_match.group(1) if server_match else "N/A",
+            "server_connection": (
+                re.sub(r"\s+", " ", server_match.group(2).strip())
+                if server_match and server_match.group(2)
+                else "N/A"
+            ),
+            "gprs": (
+                re.sub(r"\s+", " ", gprs_match.group(1).strip())
+                if gprs_match
+                else "N/A"
+            ),
+            "gps": gps_match.group(1).upper() if gps_match else "N/A",
+        }
+
+    def _record_tracker_state(self, text):
+        state = self._parse_tracker_state(text)
+        imei = state["imei"]
+        if imei == "N/A":
+            return
+
+        row = [
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            imei,
+            state["iccid"],
+            self._selected_file_name("firm"),
+            self._selected_file_name("pers"),
+            state["server_ip"],
+            state["server_connection"],
+            state["gprs"],
+            state["gps"],
+        ]
+        self._ensure_tracker_csv()
+        with self.tracker_csv_lock:
+            with open(
+                self.tracker_csv_path,
+                "r",
+                newline="",
+                encoding="utf-8",
+            ) as csv_file:
+                rows = list(csv.reader(csv_file))
+
+            matching_rows = [
+                index
+                for index, existing_row in enumerate(rows[1:], start=1)
+                if len(existing_row) > 1 and existing_row[1] == imei
+            ]
+            should_write = not matching_rows
+            if matching_rows:
+                current_index = matching_rows[-1]
+                previous_row = rows[current_index]
+                became_connected = any(
+                    previous_row[column].strip().lower() != "connected"
+                    and row[column].strip().lower() == "connected"
+                    for column in (6, 7)
+                    if len(previous_row) > column
+                )
+                became_true = (
+                    len(previous_row) > 8
+                    and previous_row[8].strip().upper() != "TRUE"
+                    and row[8].strip().upper() == "TRUE"
+                )
+                sim_changed = (
+                    len(previous_row) > 2
+                    and previous_row[2] != row[2]
+                )
+                files_changed = (
+                    len(previous_row) > 4
+                    and previous_row[3:5] != row[3:5]
+                )
+                if (
+                    became_connected
+                    or became_true
+                    or sim_changed
+                    or files_changed
+                ):
+                    rows[current_index] = row
+                    should_write = True
+
+                if len(matching_rows) > 1:
+                    rows = [
+                        existing_row
+                        for index, existing_row in enumerate(rows)
+                        if index not in matching_rows[:-1]
+                    ]
+                    should_write = True
+            else:
+                rows.append(row)
+
+            if should_write:
+                with open(
+                    self.tracker_csv_path,
+                    "w",
+                    newline="",
+                    encoding="utf-8",
+                ) as csv_file:
+                    csv.writer(csv_file).writerows(rows)
+
+    def _record_tracker_states_after_run(self, previous_buffers=None, timeout=5):
+        previous_buffers = previous_buffers or {}
+        pending_devices = list(self.devices)
+        deadline = time.monotonic() + timeout
+        while pending_devices and time.monotonic() < deadline:
+            for device in pending_devices[:]:
+                text = device.listener.get_buffer()
+                is_new_output = (
+                    text != previous_buffers.get(device.serial_port_name)
+                )
+                if (
+                    is_new_output
+                    and self._parse_tracker_state(text)["imei"] != "N/A"
+                ):
+                    self._record_tracker_state(text)
+                    pending_devices.remove(device)
+            if pending_devices:
+                time.sleep(0.1)
+
+        for device in pending_devices:
+            logger.warning(
+                "No IMEI found on the post-run screen for %s; tracker row not written",
+                device.serial_port_name,
+            )
+
+    def _record_tracker_updates(self, displayed_buffers):
+        for device in list(self.devices):
+            text = device.listener.get_buffer()
+            previous_text = displayed_buffers.get(device.serial_port_name)
+            displayed_buffers[device.serial_port_name] = text
+            if (
+                self.tracker_capture_enabled
+                and text != previous_text
+                and self._parse_tracker_state(text)["imei"] != "N/A"
+            ):
+                self._record_tracker_state(text)
+
     def clear_tracker_logs(self):
-        self.tracker_log_text.delete("1.0", tk.END)
         self.keyboard_log_text.delete("1.0", tk.END)
+        self._ensure_tracker_csv()
+        with self.tracker_csv_lock:
+            with open(
+                self.tracker_csv_path,
+                "w",
+                newline="",
+                encoding="utf-8",
+            ) as csv_file:
+                csv.writer(csv_file).writerow(
+                    [
+                        "Date Time",
+                        "IMEI",
+                        "ICCID",
+                        "Firmware",
+                        "Personality",
+                        "Server IP",
+                        "Server Connection",
+                        "GPRS",
+                        "GPS",
+                    ]
+                )
+        self._refresh_tracker_csv_view(force=True)
+
+    def _refresh_tracker_csv_view(self, force=False):
+        if not hasattr(self, "tracker_log_text"):
+            return
+        try:
+            with open(self.tracker_csv_path, "r", newline="", encoding="utf-8") as csv_file:
+                rows = list(csv.reader(csv_file))
+        except (FileNotFoundError, OSError, csv.Error):
+            rows = []
+
+        lines = []
+        for row in rows:
+            lines.append(",".join(row))
+        text = "\n".join(lines)
+        if not force and getattr(self, "_tracker_csv_view_text", None) == text:
+            return
+        self._tracker_csv_view_text = text
+        self.tracker_log_text.delete("1.0", tk.END)
+        self.tracker_log_text.insert("1.0", text)
+        self.tracker_log_text.see(tk.END)
 
     def _update_tracker_log_loop(self):
         displayed_buffers = {}
         while getattr(self, "tracker_log_running", False):
-            for device in list(self.devices):
-                try:
-                    serial_buffer = device.listener.get_buffer()
-                except Exception:
-                    continue
-                if displayed_buffers.get(device.serial_port_name) == serial_buffer:
-                    continue
-                displayed_buffers[device.serial_port_name] = serial_buffer
-                self.after(
-                    0,
-                    lambda name=device.serial_port_name, text=serial_buffer:
-                        self._append_tracker_log(name, text),
-                )
+            self._record_tracker_updates(displayed_buffers)
+            self.after(0, self._refresh_tracker_csv_view)
             time.sleep(0.25)
-
-    def _append_tracker_log(self,device_name,text):
-        if not hasattr(self, "tracker_log_text"):
-            return
-        self.tracker_log_text.delete("1.0", tk.END)
-        for device in list(self.devices):
-            try:
-                buffer = device.listener.get_buffer()
-            except Exception:
-                buffer = ""
-            self.tracker_log_text.insert(
-                tk.END,
-                f"{device.serial_port_name}\n{buffer}\n\n",
-            )
-        self.tracker_log_text.see(tk.END)
 
 # funcs
     def create_threadpool(self,function,items:list) ->list:
@@ -540,6 +833,7 @@ class Beryllium(ctk.CTk):
     # kill everything on close
     def close_window(self):
         self.tracker_log_running = False
+        self.stager_log_running = False
         for device in self.devices:
             try:
                 device.listener.interrupt()

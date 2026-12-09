@@ -42,6 +42,8 @@ class ConnectBar(ctk.CTkFrame):
         self.run_btn.configure(state='disabled')
         self.parent.clear_footer_results()
         self.parent.start_footer_info_loop()
+        self.parent.tracker_pushed_files.clear()
+        self.parent.tracker_capture_enabled = False
         self.parent.append_stager_log(
             f"Starting staging for {len(self.parent.devices)} device(s)"
         )
@@ -51,9 +53,13 @@ class ConnectBar(ctk.CTkFrame):
                         paths=self.parent.get_option_selection_path(),
                         order=self.parent.option_selection.get_ordered_tasks())
         results = stager.start()
+        previous_buffers = {
+            device.serial_port_name: device.listener.get_buffer()
+            for device in self.parent.devices
+        }
         self.parent.send_commands(["esc", "f"])
         self.parent.interrupt_footer_info_loop()
-        self.parent.give_footer_results(results)
+        self.parent.give_footer_results(results, previous_buffers)
         #self.display_results(self.connect_selection_frame,results,align="right")
         self.run_btn.configure(state='normal')
 

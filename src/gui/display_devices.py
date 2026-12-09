@@ -2,13 +2,46 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import filedialog as fd
 import customtkinter as ctk
+import re
 import time
 import logging
 import os
 import threading
 import math
+import ipaddress
 
 logger = logging.getLogger(__name__)
+
+
+def get_personality_server_ips(personality_path):
+    if not personality_path or not os.path.isfile(personality_path):
+        return []
+    try:
+        with open(personality_path, "rb") as personality_file:
+            personality_text = personality_file.read().decode(
+                "utf-8",
+                errors="replace",
+            )
+    except OSError:
+        return []
+
+    ips = []
+    for line in personality_text.splitlines():
+        match = re.match(
+            r"^\s*(?:HostIP|DVRHostIP)\s+([0-9]{1,3}(?:\.[0-9]{1,3}){3})\s*$",
+            line,
+            re.I,
+        )
+        if not match:
+            continue
+        candidate = match.group(1)
+        try:
+            ipaddress.IPv4Address(candidate)
+        except ipaddress.AddressValueError:
+            continue
+        if candidate not in ips:
+            ips.append(candidate)
+    return ips
 
 class FixedDeviceDisplay(ctk.CTkFrame):
     def __init__(self, parent, controller=None, **kwargs):
@@ -62,7 +95,11 @@ class FixedDeviceDisplay(ctk.CTkFrame):
         self.grid_columnconfigure(list(set(cols)),minsize=200,weight=1)
         self.grid_rowconfigure(list(set(rows)),minsize=200,weight=1)
 
-        self.parent.display_handler = DisplayHandler(text_boxes,self.parent.devices)
+        self.parent.display_handler = DisplayHandler(
+            text_boxes,
+            self.parent.devices,
+            controller=self.parent,
+        )
         self.parent.display_handler.start_handler()
 
     def clear_child_in_frame(self,*frames):
@@ -106,7 +143,11 @@ class TabbedDeviceDisplay(ctk.CTkFrame):
             text_box.pack(fill="both", expand=True, padx=2, pady=2)
             text_boxes.append(text_box)
 
-        self.parent.display_handler = DisplayHandler(text_boxes, self.parent.devices)
+        self.parent.display_handler = DisplayHandler(
+            text_boxes,
+            self.parent.devices,
+            controller=self.parent,
+        )
         self.parent.display_handler.start_handler()
 
 
@@ -156,7 +197,11 @@ class ScrollableDeviceDisplay(ctk.CTkScrollableFrame):
         self.grid_columnconfigure(list(set(cols)),minsize=200,weight=1)
         self.grid_rowconfigure(list(set(rows)),minsize=200,weight=1)
         
-        self.parent.display_handler = DisplayHandler(text_boxes,self.parent.devices)
+        self.parent.display_handler = DisplayHandler(
+            text_boxes,
+            self.parent.devices,
+            controller=self.parent,
+        )
         self.parent.display_handler.start_handler()
 
     def clear_child_in_frame(self,*frames):
@@ -180,11 +225,12 @@ class ScrollableDeviceDisplay(ctk.CTkScrollableFrame):
 
 
 class DisplayHandler():
-    def __init__(self,labels,devices):
+    def __init__(self,labels,devices,controller=None):
         logger.info(f'Creating Handler')
 
         self.labels = labels
         self.devices = devices
+        self.controller = controller
 
         self.is_running = False
         self.needs_interrupt = False 
@@ -210,8 +256,114 @@ class DisplayHandler():
                 text_box.delete('1.0',tk.END)
                 text_box.insert(tk.INSERT, device.serial_port_name)
                 text_box.insert(tk.INSERT, serialPortBuffer)
+                self._apply_production_colours(
+                    text_box,
+                    serialPortBuffer,
+                    len(device.serial_port_name),
+                )
                 tempbuffer = serialPortBuffer
             time.sleep(0.1)
+
+    def _apply_production_colours(self, text_box, text, text_offset=0):
+        if not re.search(
+            r"(Production\s+Test\s+Screen|FW\s+Version|SRVR|GPRS|GPS\s+Fix)",
+            text,
+            re.I,
+        ):
+            return
+
+        text_box.tag_config("pass", foreground="#2ecc71")
+        text_box.tag_config("fail", foreground="#ff4d4d")
+        text_box.tag_config("warning", foreground="#f1c40f")
+        text_box.tag_config("disabled", foreground="#95a5a6")
+
+        def tag_found_match(match, tag, group=0):
+            start = match.start(group)
+            end = match.end(group)
+            start_index = text_box.index(
+                f"1.0 + {text_offset + start} chars"
+            )
+            end_index = text_box.index(
+                f"1.0 + {text_offset + end} chars"
+            )
+            text_box.tag_add(tag, start_index, end_index)
+
+        def tag_match(pattern, tag, group=0):
+            match = re.search(pattern, text, re.I)
+            if match:
+                tag_found_match(match, tag, group)
+
+        firmware_path = None
+        personality_path = None
+        tasks = {}
+        if self.controller:
+            firmware_path = self.controller.option_selection.get_path("firm")
+            personality_path = self.controller.option_selection.get_path("pers")
+            tasks = self.controller.option_selection.get_tasks()
+
+        fw_match = re.search(
+            r"FW\s+Version\s*:?\s*([0-9]+(?:\.[0-9]+)+)",
+            text,
+            re.I,
+        )
+        if fw_match and tasks.get("push_firm"):
+            expected_version = None
+            if firmware_path:
+                filename_match = re.search(
+                    r"(?<!\d)(\d+(?:\.\d+){2,})(?!\d)",
+                    os.path.basename(firmware_path),
+                )
+                if filename_match:
+                    expected_version = filename_match.group(1)
+            fw_version = fw_match.group(1)
+            tag_match(
+                r"FW\s+Version\s*:?\s*(" + re.escape(fw_version) + r")",
+                "pass" if expected_version == fw_version else "fail",
+                1,
+            )
+
+        server_match = re.search(
+            r"\bSRVR\s*[:：]?\s*((?:\d{1,3}\.){3}\d{1,3})"
+            r"(?:\s+(Connected|Not\s+Connected|Trying|Disabled))?",
+            text,
+            re.I,
+        )
+        if server_match and tasks.get("push_pers"):
+            expected_ips = get_personality_server_ips(personality_path)
+            server_ip = server_match.group(1)
+            tag_match(
+                re.escape(server_ip),
+                "pass" if server_ip in expected_ips else "fail",
+                0,
+            )
+            connection = server_match.group(2)
+            if connection:
+                tag_match(
+                    re.escape(connection),
+                    "pass" if connection.lower() == "connected" else "fail",
+                    0,
+                )
+
+        gprs_match = re.search(
+            r"\bGPRS\s*[:：]?\s*(Connected|Trying|Disabled|Not\s+Connected)",
+            text,
+            re.I,
+        )
+        if gprs_match:
+            gprs = gprs_match.group(1).lower()
+            gprs_tag = "pass" if gprs == "connected" else (
+                "warning" if gprs == "trying" else "disabled"
+            )
+            tag_found_match(gprs_match, gprs_tag, 1)
+
+        gps_match = re.search(
+            r"\bGPS(?:\s+Fix)?\s*[:：]?\s*(TRUE|FALSE)",
+            text,
+            re.I,
+        )
+        if gps_match:
+            gps_tag = "pass" if gps_match.group(1).lower() == "true" else "fail"
+            tag_match(re.escape(gps_match.group(1)), gps_tag, 0)
 if __name__ == "__main__":
     root = ctk.CTk()
     root.geometry(f"{500}x{200}")
